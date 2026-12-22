@@ -1,0 +1,70 @@
+---
+- name: Create the monitoring folder
+  ansible.builtin.file:
+    path: /opt/monitoring
+    state: directory
+    mode: "0755"
+
+- name: Copy the monitoring stack
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../monitoring/"
+    dest: /opt/monitoring/
+    mode: preserve
+    directory_mode: "0755"
+  register: monitoring_files
+
+- name: Write Prometheus targets (private IPs of the servers)
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../../monitoring/prometheus.yml.j2"
+    dest: /opt/monitoring/prometheus.yml
+    mode: "0644"
+  vars:
+    ci_ip: "{{ hostvars['ci'].private_ip }}"
+    app_ip: "{{ hostvars['app'].private_ip }}"
+    monitoring_ip: "{{ hostvars['monitoring'].private_ip }}"
+  register: monitoring_prom
+
+- name: Make the Grafana admin password once
+  ansible.builtin.shell: |
+    [ -s /opt/monitoring/grafana-admin-password ] && exit 0
+    openssl rand -hex 12 > /opt/monitoring/grafana-admin-password
+    chmod 644 /opt/monitoring/grafana-admin-password
+    echo created
+  args:
+    executable: /bin/bash
+  register: monitoring_pw
+  changed_when: "'created' in monitoring_pw.stdout"
+
+- name: Download the Node Exporter Full dashboard from grafana.com
+  ansible.builtin.shell: |
+    set -o pipefail
+    [ -s /opt/monitoring/grafana/dashboards/node-exporter-full.json ] && exit 0
+    curl -sSfL https://grafana.com/api/dashboards/1860/revisions/latest/download \
+      | sed 's/\${DS_PROMETHEUS}/prometheus/g' > /opt/monitoring/grafana/dashboards/node-exporter-full.json
+    echo downloaded
+  args:
+    executable: /bin/bash
+  register: monitoring_dash
+  changed_when: "'downloaded' in monitoring_dash.stdout"
+
+- name: Start (or update) the monitoring stack
+  ansible.builtin.command: docker compose up -d --remove-orphans
+  args:
+    chdir: /opt/monitoring
+  register: monitoring_up
+  changed_when: "'Started' in monitoring_up.stderr or 'Recreated' in monitoring_up.stderr"
+
+- name: Reload Prometheus when its settings changed
+  ansible.builtin.command: docker compose restart prometheus
+  args:
+    chdir: /opt/monitoring
+  when: monitoring_files.changed or monitoring_prom.changed
+  changed_when: true
+
+- name: Wait for Grafana
+  ansible.builtin.uri:
+    url: http://localhost:3000/api/health
+  register: monitoring_grafana
+  retries: 30
+  delay: 5
+  until: monitoring_grafana.status == 200

@@ -1,0 +1,113 @@
+---
+- name: Create Jenkins folders (uid 1000 is the jenkins user inside the container)
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/jenkins, owner: "0", mode: "0700" }
+    - { path: /var/jenkins_home, owner: "1000", mode: "0755" }
+    - { path: /var/jenkins_home/.ssh, owner: "1000", mode: "0700" }
+
+- name: Copy the Jenkins image files
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../ci/jenkins/{{ item }}"
+    dest: "/opt/jenkins/{{ item }}"
+    mode: "0644"
+  loop: [Dockerfile, plugins.txt, casc.yaml]
+  register: jenkins_files
+
+- name: Make the Jenkins admin password once
+  ansible.builtin.shell: |
+    umask 077
+    [ -s /opt/jenkins/admin-password ] && exit 0
+    openssl rand -hex 12 > /opt/jenkins/admin-password
+    echo created
+  args:
+    executable: /bin/bash
+  register: jenkins_pw
+  changed_when: "'created' in jenkins_pw.stdout"
+
+- name: Read secrets
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: [/opt/jenkins/admin-password, /opt/sonarqube/jenkins-token]
+  register: jenkins_secrets
+  no_log: true
+
+- name: Write the Jenkins environment file
+  ansible.builtin.copy:
+    dest: /opt/jenkins/jenkins.env
+    mode: "0600"
+    content: |
+      JENKINS_ADMIN_PASSWORD={{ jenkins_secrets.results[0].content | b64decode | trim }}
+      SONAR_TOKEN={{ jenkins_secrets.results[1].content | b64decode | trim }}
+      JENKINS_PUBLIC_URL=http://{{ ansible_host }}:8080/
+      REPO_URL={{ repo_url }}
+      REGISTRY={{ registry }}
+      APP_HOST={{ hostvars['app'].private_ip }}
+      AWS_REGION={{ aws_region }}
+      AWS_DEFAULT_REGION={{ aws_region }}
+      SONAR_HOST_URL=http://localhost:9000
+  no_log: true
+  register: jenkins_env
+
+- name: SSH key Jenkins uses to deploy to the app server
+  ansible.builtin.command: ssh-keygen -t ed25519 -N "" -C jenkins-deploy -f /var/jenkins_home/.ssh/id_ed25519
+  args:
+    creates: /var/jenkins_home/.ssh/id_ed25519
+
+- name: Give the key to the jenkins user
+  ansible.builtin.file:
+    path: "/var/jenkins_home/.ssh/{{ item }}"
+    owner: "1000"
+    group: "1000"
+  loop: [id_ed25519, id_ed25519.pub]
+
+- name: Read the public key
+  ansible.builtin.slurp:
+    src: /var/jenkins_home/.ssh/id_ed25519.pub
+  register: jenkins_pubkey
+
+- name: Remember the public key for the app server play
+  ansible.builtin.set_fact:
+    jenkins_deploy_key: "{{ jenkins_pubkey.content | b64decode | trim }}"
+
+- name: Build the Jenkins image (takes a few minutes the first time)
+  ansible.builtin.shell: |
+    if docker image inspect local/jenkins:latest >/dev/null 2>&1 && [ "{{ jenkins_files.changed }}" = "False" ]; then exit 0; fi
+    docker build -t local/jenkins:latest /opt/jenkins
+    echo built
+  args:
+    executable: /bin/bash
+  register: jenkins_build
+  changed_when: "'built' in jenkins_build.stdout"
+
+- name: Start Jenkins (restarted only when its image or settings changed)
+  ansible.builtin.shell: |
+    set -o pipefail
+    if docker inspect jenkins >/dev/null 2>&1; then
+      [ "{{ jenkins_build.changed or jenkins_env.changed }}" = "True" ] || exit 0
+      docker rm -f jenkins
+    fi
+    docker run -d --name jenkins --restart unless-stopped --network host \
+      --group-add "$(getent group docker | cut -d: -f3)" \
+      --env-file /opt/jenkins/jenkins.env \
+      -v /var/jenkins_home:/var/jenkins_home \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      local/jenkins:latest
+    echo started
+  args:
+    executable: /bin/bash
+  register: jenkins_run
+  changed_when: "'started' in jenkins_run.stdout"
+
+- name: Wait for Jenkins to answer
+  ansible.builtin.uri:
+    url: http://localhost:8080/login
+  register: jenkins_up
+  retries: 60
+  delay: 5
+  until: jenkins_up.status == 200

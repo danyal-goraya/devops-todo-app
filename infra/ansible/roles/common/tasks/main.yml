@@ -1,0 +1,64 @@
+---
+- name: Install base packages and Docker
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - git
+      - unzip
+      - jq
+      - docker.io
+      - docker-compose-v2
+      - docker-buildx
+    state: present
+    update_cache: true
+    lock_timeout: 600
+
+- name: Start Docker now and at every boot
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Let the ubuntu user use Docker
+  ansible.builtin.user:
+    name: ubuntu
+    groups: docker
+    append: true
+
+- name: Create the devops user for operators
+  ansible.builtin.user:
+    name: devops
+    shell: /bin/bash
+    groups: docker
+    append: true
+
+- name: Check for the AWS CLI
+  ansible.builtin.stat:
+    path: /usr/local/bin/aws
+  register: common_aws
+
+- name: Install the AWS CLI v2
+  ansible.builtin.shell: |
+    set -e
+    cd /tmp
+    curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+    unzip -qo awscliv2.zip
+    ./aws/install --update
+    rm -rf aws awscliv2.zip
+  args:
+    executable: /bin/bash
+  when: not common_aws.stat.exists
+  changed_when: true
+
+- name: Run node_exporter (server CPU, memory and disk metrics for Prometheus)
+  ansible.builtin.shell: |
+    docker inspect node-exporter >/dev/null 2>&1 && exit 0
+    docker run -d --name node-exporter --restart unless-stopped \
+      --net host --pid host -v /:/host:ro,rslave \
+      prom/node-exporter:v1.8.2 --path.rootfs=/host
+    echo started
+  args:
+    executable: /bin/bash
+  register: common_node_exporter
+  changed_when: "'started' in common_node_exporter.stdout"
