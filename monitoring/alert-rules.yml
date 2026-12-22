@@ -1,0 +1,32 @@
+groups:
+  - name: todo-app-alerts
+    rules:
+      - alert: AppDown
+        expr: probe_success{service="todo-app"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "The todo app is not answering"
+          description: "{{ $labels.instance }} has failed its HTTP check for more than 1 minute."
+
+      - alert: HighCPU
+        expr: 100 - (avg by (server) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 80
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "High CPU on the {{ $labels.server }} server"
+          description: "CPU use is {{ printf \"%.0f\" $value }}% for more than 2 minutes."
+
+      - alert: HighMemory
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Memory almost full on the {{ $labels.server }} server"
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus cannot reach {{ $labels.job }} on {{ $labels.instance }}"
