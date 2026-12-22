@@ -1,0 +1,43 @@
+# GitHub Actions: on every push and pull request, build the images,
+# scan them with Trivy and run the Playwright UI tests on a GitHub server.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  build-scan-test:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: local
+      IMAGE_TAG: ci
+      MONGO_USER: citest
+      MONGO_PASSWORD: citest-only-password
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Trivy scan (fail on fixable CRITICAL)
+        run: |
+          for img in todo-frontend todo-backend; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 \
+              image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+              "local/$img:ci"
+          done
+
+      - name: Start the app
+        run: docker compose up -d --no-build --wait
+
+      - name: Playwright UI tests
+        run: |
+          docker run --rm --network host --ipc=host -e BASE_URL=http://localhost:8080 \
+            -v "$PWD/tests:/tests" -w /tests mcr.microsoft.com/playwright/python:v1.58.0-noble \
+            sh -c 'pip install -q --break-system-packages pytest==8.3.4 playwright==1.58.0 && python3 -m pytest -v'
+
+      - name: Stop the app
+        if: always()
+        run: docker compose down -v
