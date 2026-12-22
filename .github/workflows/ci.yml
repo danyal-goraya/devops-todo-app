@@ -36,7 +36,7 @@ jobs:
         run: |
           docker run --rm --network host --ipc=host -e BASE_URL=http://localhost:8080 \
             -v "$PWD/tests:/tests" -w /tests mcr.microsoft.com/playwright/python:v1.58.0-noble \
-            sh -c 'pip install -q --break-system-packages pytest==8.3.4 && python3 -m pytest -v'
+            sh -c 'pip install -q --break-system-packages pytest==8.3.4 playwright==1.58.0 && python3 -m pytest -v'
 
       - name: Stop the app
         if: always()

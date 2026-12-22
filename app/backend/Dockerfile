@@ -4,8 +4,13 @@ ENV NODE_ENV=production
 WORKDIR /usr/src/app
 
 # Dependencies first, so this layer is cached until package*.json changes
+# OS security updates
+RUN apk upgrade --no-cache
+
 COPY package.json package-lock.json .npmrc ./
-RUN npm ci --omit=dev
+# Install dependencies, then remove npm itself: it is not needed to run the app
+RUN npm ci --omit=dev \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 COPY --chown=node:node . .
 
