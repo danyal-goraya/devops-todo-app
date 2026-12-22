@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs on the app server (Jenkins calls it over SSH). Usage: deploy.sh REGISTRY TAG
+set -euo pipefail
+REGISTRY="$1"; TAG="$2"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+cd "$(dirname "$0")"
+
+kubectl apply -f 00-namespace.yaml
+
+# Database password: made once, kept in a Kubernetes Secret, never in Git
+if ! kubectl -n todo-app get secret mongo-secret >/dev/null 2>&1; then
+  PW="$(openssl rand -hex 16)"
+  kubectl -n todo-app create secret generic mongo-secret \
+    --from-literal=MONGO_INITDB_ROOT_USERNAME=todoadmin \
+    --from-literal=MONGO_INITDB_ROOT_PASSWORD="$PW" \
+    --from-literal=MONGODB_URI="mongodb://todoadmin:$PW@mongo:27017/TodoApp?authSource=admin"
+fi
+
+# Login for pulling from ECR (the server's IAM role allows read-only access)
+kubectl -n todo-app create secret docker-registry ecr-creds \
+  --docker-server="$REGISTRY" --docker-username=AWS \
+  --docker-password="$(aws ecr get-login-password)" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+for f in 10-configmap.yaml 20-mongo.yaml 30-backend.yaml 40-frontend.yaml; do
+  sed -e "s#IMAGE_REGISTRY#$REGISTRY#g" -e "s#IMAGE_TAG#$TAG#g" "$f" | kubectl apply -f -
+done
+
+for d in mongo backend frontend; do
+  kubectl -n todo-app rollout status "deployment/$d" --timeout=300s
+done
+kubectl -n todo-app get pods,svc,pvc -o wide
