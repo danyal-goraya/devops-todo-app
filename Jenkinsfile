@@ -78,7 +78,7 @@ pipeline {
             -e BASE_URL="http://localhost:$APP_PORT" \
             -v "$WORKSPACE/tests:/tests" -w /tests \
             mcr.microsoft.com/playwright/python:v1.58.0-noble \
-            sh -c 'pip install -q --break-system-packages pytest==8.3.4 && python3 -m pytest -v --junitxml=results.xml; rc=$?; chown -R 1000:1000 /tests; exit $rc'
+            sh -c 'pip install -q --break-system-packages pytest==8.3.4 playwright==1.58.0 && python3 -m pytest -v --junitxml=results.xml; rc=$?; chown -R 1000:1000 /tests; exit $rc'
         '''
       }
       post {
