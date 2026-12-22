@@ -1,0 +1,33 @@
+---
+# Sets up all three servers. Run from CloudShell after terraform apply.
+- name: Common setup on every server
+  hosts: all
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait until the server accepts SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+    - name: Read server facts
+      ansible.builtin.setup:
+  roles:
+    - common
+
+- name: CI/CD server (SonarQube and Jenkins)
+  hosts: ci
+  become: true
+  roles:
+    - sonarqube
+    - jenkins
+
+- name: App server (Minikube, cAdvisor)
+  hosts: app
+  become: true
+  roles:
+    - app_server
+
+- name: Monitoring server (Prometheus, Grafana, Alertmanager)
+  hosts: monitoring
+  become: true
+  roles:
+    - monitoring

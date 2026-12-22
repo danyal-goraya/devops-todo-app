@@ -1,0 +1,41 @@
+---
+- name: Kernel settings SonarQube needs (Elasticsearch inside it)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-sonarqube.conf
+    content: |
+      vm.max_map_count=524288
+      fs.file-max=131072
+    mode: "0644"
+  notify: Apply kernel settings
+
+- name: Apply kernel settings now (SonarQube needs them to start)
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the SonarQube folder
+  ansible.builtin.file:
+    path: /opt/sonarqube
+    state: directory
+    mode: "0700"
+
+- name: Run SonarQube
+  ansible.builtin.shell: |
+    docker inspect sonarqube >/dev/null 2>&1 && exit 0
+    docker run -d --name sonarqube --restart unless-stopped -p 9000:9000 \
+      -v sonarqube_data:/opt/sonarqube/data -v sonarqube_extensions:/opt/sonarqube/extensions \
+      -v sonarqube_logs:/opt/sonarqube/logs sonarqube:community
+    echo started
+  args:
+    executable: /bin/bash
+  register: sonarqube_run
+  changed_when: "'started' in sonarqube_run.stdout"
+
+- name: Copy the SonarQube setup script
+  ansible.builtin.copy:
+    src: sonar-setup.sh
+    dest: /opt/sonarqube/sonar-setup.sh
+    mode: "0700"
+
+- name: Set the admin password, allow public viewing, make a token for Jenkins
+  ansible.builtin.command: /opt/sonarqube/sonar-setup.sh
+  register: sonarqube_setup
+  changed_when: "'changed' in sonarqube_setup.stdout"

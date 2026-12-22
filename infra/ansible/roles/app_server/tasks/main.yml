@@ -1,0 +1,99 @@
+---
+- name: Install socat (forwards port 30080 into Minikube)
+  ansible.builtin.apt:
+    name: socat
+    state: present
+    lock_timeout: 600
+
+- name: Find the latest stable kubectl version
+  ansible.builtin.uri:
+    url: https://dl.k8s.io/release/stable.txt
+    return_content: true
+  register: app_server_kubectl_version
+
+- name: Install kubectl
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ app_server_kubectl_version.content | trim }}/bin/linux/amd64/kubectl"
+    dest: /usr/local/bin/kubectl
+    mode: "0755"
+
+- name: Install Minikube
+  ansible.builtin.get_url:
+    url: https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
+    dest: /usr/local/bin/minikube
+    mode: "0755"
+
+- name: Start Minikube as the ubuntu user (takes a few minutes the first time)
+  ansible.builtin.shell: |
+    minikube status >/dev/null 2>&1 && exit 0
+    minikube start --driver=docker --cpus=2 --memory=2600 --addons=metrics-server
+    echo started
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: ubuntu
+  register: app_server_minikube
+  changed_when: "'started' in app_server_minikube.stdout"
+
+- name: Get the Minikube address
+  ansible.builtin.command: minikube ip
+  become: true
+  become_user: ubuntu
+  register: app_server_minikube_ip
+  changed_when: false
+
+- name: Forward port 30080 on the server to the Kubernetes NodePort
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/k8s-app-forward.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Forward :30080 to the todo app in Minikube
+      After=docker.service
+
+      [Service]
+      ExecStart=/usr/bin/socat TCP-LISTEN:30080,fork,reuseaddr TCP:{{ app_server_minikube_ip.stdout }}:30080
+      Restart=always
+
+      [Install]
+      WantedBy=multi-user.target
+  register: app_server_forward
+
+- name: Start the port forward
+  ansible.builtin.systemd:
+    name: k8s-app-forward
+    state: "{{ 'restarted' if app_server_forward.changed else 'started' }}"
+    enabled: true
+    daemon_reload: true
+
+- name: Run cAdvisor (container metrics for Prometheus) on port 8085
+  ansible.builtin.shell: |
+    docker inspect cadvisor >/dev/null 2>&1 && exit 0
+    docker run -d --name cadvisor --restart unless-stopped -p 8085:8080 --privileged \
+      --device /dev/kmsg \
+      -v /:/rootfs:ro -v /var/run:/var/run:ro -v /sys:/sys:ro \
+      -v /var/lib/docker/:/var/lib/docker:ro -v /dev/disk/:/dev/disk:ro \
+      gcr.io/cadvisor/cadvisor:v0.49.1
+    echo started
+  args:
+    executable: /bin/bash
+  register: app_server_cadvisor
+  changed_when: "'started' in app_server_cadvisor.stdout"
+
+- name: Allow Jenkins to deploy over SSH
+  ansible.builtin.lineinfile:
+    path: /home/ubuntu/.ssh/authorized_keys
+    line: "{{ hostvars['ci'].jenkins_deploy_key }}"
+    create: true
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+
+- name: Get the project code (used for the Docker Compose run)
+  ansible.builtin.git:
+    repo: "{{ repo_url }}"
+    dest: /home/ubuntu/devops-todo-app
+    version: main
+    update: true
+  become: true
+  become_user: ubuntu
