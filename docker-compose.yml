@@ -1,0 +1,51 @@
+# The three tiers in containers.
+#   Module 2 (app server):  bash scripts/compose-up.sh
+#   CI tests (Jenkins / GitHub Actions) set REGISTRY, IMAGE_TAG and APP_PORT.
+name: ${COMPOSE_PROJECT_NAME:-todo-app}
+
+services:
+  frontend:
+    build: ./app/frontend
+    image: ${REGISTRY:-local}/todo-frontend:${IMAGE_TAG:-latest}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [web]
+    restart: unless-stopped
+
+  backend:
+    build: ./app/backend
+    image: ${REGISTRY:-local}/todo-backend:${IMAGE_TAG:-latest}
+    environment:
+      MONGODB_URI: mongodb://${MONGO_USER:?set MONGO_USER}:${MONGO_PASSWORD:?set MONGO_PASSWORD}@mongo:27017/TodoApp?authSource=admin
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [web, data]
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 10s
+      start_period: 30s
+      retries: 12
+    # Only the backend can reach the database
+    networks: [data]
+    restart: unless-stopped
+
+networks:
+  web:
+  data:
+
+volumes:
+  mongo_data:
