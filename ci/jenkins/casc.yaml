@@ -1,0 +1,54 @@
+jenkins:
+  systemMessage: "DevOps semester project - Danyal Ahmad (FA23-BCS-075). Configured by Ansible and Jenkins Configuration as Code."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          name: Administrator
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: true
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: SonarQube analysis token
+              secret: "${SONAR_TOKEN}"
+
+unclassified:
+  location:
+    url: "${JENKINS_PUBLIC_URL}"
+
+jobs:
+  - script: |
+      pipelineJob('todo-app') {
+        description('Checkout, SonarQube, build, Trivy, Playwright tests, push to ECR, deploy to Kubernetes')
+        properties {
+          pipelineTriggers {
+            triggers {
+              pollSCM {
+                scmpoll_spec('H/2 * * * *')
+              }
+            }
+          }
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('${REPO_URL}') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
