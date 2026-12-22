@@ -3,7 +3,6 @@ FROM node:22-alpine
 ENV NODE_ENV=production
 WORKDIR /usr/src/app
 
-# Dependencies first, so this layer is cached until package*.json changes
 # OS security updates
 RUN apk upgrade --no-cache
 
@@ -12,7 +11,13 @@ COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
-COPY --chown=node:node . .
+# Copy only the application code, nothing else from the folder
+COPY --chown=node:node server.js metrics.js ./
+COPY --chown=node:node config ./config
+COPY --chown=node:node db ./db
+COPY --chown=node:node models ./models
+COPY --chown=node:node routes ./routes
+COPY --chown=node:node utils ./utils
 
 # Do not run as root
 USER node

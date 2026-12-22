@@ -28,9 +28,9 @@ export default class App extends React.Component {
     axios
       .post("/api/todos", { text: value })
       .then(() => {
-        this.setState({
-          todos: [...this.state.todos, { text: value }],
-        });
+        this.setState((prevState) => ({
+          todos: [...prevState.todos, { text: value }],
+        }));
       })
       .catch((e) => console.log("Error : ", e));
   };
