@@ -5,6 +5,13 @@ REGISTRY="$1"; TAG="$2"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 cd "$(dirname "$0")"
 
+# After the servers were stopped and started, Jenkins can be ready before Minikube is: wait up to 10 minutes
+for i in $(seq 1 60); do
+  kubectl get --raw /readyz >/dev/null 2>&1 && break
+  echo "Waiting for the Kubernetes API ($i)"; sleep 10
+done
+kubectl get --raw /readyz >/dev/null
+
 kubectl apply -f 00-namespace.yaml
 
 # Database password: made once, kept in a Kubernetes Secret, never in Git
