@@ -102,3 +102,24 @@
     update: true
   become: true
   become_user: ubuntu
+
+- name: Deploy the app with Docker Compose on port 8080 (Kubernetes gets it from the Jenkins pipeline)
+  ansible.builtin.command: bash scripts/compose-up.sh
+  args:
+    chdir: /home/ubuntu/devops-todo-app
+  environment:
+    # Without build timestamps, an unchanged image keeps its ID and its container is left alone
+    BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+  become: true
+  become_user: ubuntu
+  register: app_server_compose
+  changed_when: "'Started' in app_server_compose.stderr"
+
+- name: Check that the website and the API answer
+  ansible.builtin.uri:
+    url: "http://localhost:8080{{ item }}"
+  loop: [/, /api]
+  register: app_server_check
+  retries: 12
+  delay: 5
+  until: app_server_check.status == 200
