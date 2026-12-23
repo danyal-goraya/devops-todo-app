@@ -87,6 +87,8 @@ bash infra/info.sh               # web addresses and admin passwords
 Module 2 on the app server: `bash infra/ssh.sh app`, then `cd devops-todo-app && bash scripts/compose-up.sh`.
 Module 3 demo on the app server: `bash k8s/demo.sh scale|crash|delete|volume|reset`.
 
+Between work sessions: `bash infra/stop.sh` stops the servers and `bash infra/start.sh` brings them back
+(the public addresses change; the script prints the new ones).
 Delete everything when finished: `bash infra/down.sh`.
 
 ## Secrets
