@@ -554,7 +554,7 @@
     },
     {
       "id": 11,
-      "title": "Container CPU by Docker container ID (app server)",
+      "title": "Container CPU (app server)",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -573,8 +573,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (container) (label_replace(rate(container_cpu_usage_seconds_total{job=\"cadvisor\",id=~\"/system.slice/docker-[0-9a-f]+[.]scope\"}[2m]), \"container\", \"$1\", \"id\", \"/system.slice/docker-([0-9a-f]{12}).*\")) * 100",
-          "legendFormat": "{{container}}"
+          "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",name!=\"\"}[2m])) * 100",
+          "legendFormat": "{{name}}"
         }
       ],
       "fieldConfig": {
@@ -599,7 +599,7 @@
     },
     {
       "id": 12,
-      "title": "Container memory by Docker container ID (app server)",
+      "title": "Container memory (app server)",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -618,8 +618,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (container) (label_replace(container_memory_usage_bytes{job=\"cadvisor\",id=~\"/system.slice/docker-[0-9a-f]+[.]scope\"}, \"container\", \"$1\", \"id\", \"/system.slice/docker-([0-9a-f]{12}).*\"))",
-          "legendFormat": "{{container}}"
+          "expr": "sum by (name) (container_memory_usage_bytes{job=\"cadvisor\",name!=\"\"})",
+          "legendFormat": "{{name}}"
         }
       ],
       "fieldConfig": {
