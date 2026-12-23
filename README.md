@@ -84,7 +84,7 @@ bash infra/up.sh                 # terraform apply + ansible-playbook (about 20 
 bash infra/info.sh               # web addresses and admin passwords
 ```
 
-Module 2 on the app server: `bash infra/ssh.sh app`, then `cd devops-todo-app && bash scripts/compose-up.sh`.
+Module 2: Ansible deploys the app with Docker Compose on the app server (port 8080). To run it by hand: `bash infra/ssh.sh app`, then `cd devops-todo-app && bash scripts/compose-up.sh`.
 Module 3 demo on the app server: `bash k8s/demo.sh scale|crash|delete|volume|reset`.
 
 Between work sessions: `bash infra/stop.sh` stops the servers and `bash infra/start.sh` brings them back

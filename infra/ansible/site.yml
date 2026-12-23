@@ -20,7 +20,7 @@
     - sonarqube
     - jenkins
 
-- name: App server (Minikube, cAdvisor)
+- name: App server (Minikube, cAdvisor, app deployment with Docker Compose)
   hosts: app
   become: true
   roles:
