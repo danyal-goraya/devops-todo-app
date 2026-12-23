@@ -5,6 +5,16 @@ REGISTRY="$1"; TAG="$2"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 cd "$(dirname "$0")"
 
+# After the servers were stopped and started, Jenkins can be ready before Minikube is: wait up to 10 minutes.
+# The answer must be "ok" from the minikube cluster: without a cluster, kubectl asks localhost:8080,
+# where the Docker Compose copy of the app answers with a web page.
+cluster_ready() { [ "$(kubectl --context minikube get --raw /readyz 2>/dev/null)" = "ok" ]; }
+for i in $(seq 1 60); do
+  cluster_ready && break
+  echo "Waiting for the Kubernetes API ($i)"; sleep 10
+done
+cluster_ready || { echo "Minikube is not running"; exit 1; }
+
 kubectl apply -f 00-namespace.yaml
 
 # Database password: made once, kept in a Kubernetes Secret, never in Git
