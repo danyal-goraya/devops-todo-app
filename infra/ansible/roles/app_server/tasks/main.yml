@@ -67,14 +67,21 @@
     daemon_reload: true
 
 - name: Run cAdvisor (container metrics for Prometheus) on port 8085
+  # v0.49 does not label containers with their names on Docker 27+, so newer versions are tried first
   ansible.builtin.shell: |
-    docker inspect cadvisor >/dev/null 2>&1 && exit 0
+    set -o pipefail
+    for img in gcr.io/cadvisor/cadvisor:v0.52.1 ghcr.io/google/cadvisor:v0.53.0 gcr.io/cadvisor/cadvisor:v0.49.1; do
+      docker pull -q "$img" >/dev/null 2>&1 && break
+    done
+    current="$(docker inspect cadvisor 2>/dev/null | jq -r '.[0].Config.Image' || true)"
+    [ "$current" = "$img" ] && exit 0
+    docker rm -f cadvisor >/dev/null 2>&1 || true
     docker run -d --name cadvisor --restart unless-stopped -p 8085:8080 --privileged \
       --device /dev/kmsg \
       -v /:/rootfs:ro -v /var/run:/var/run:ro -v /sys:/sys:ro \
       -v /var/lib/docker/:/var/lib/docker:ro -v /dev/disk/:/dev/disk:ro \
-      gcr.io/cadvisor/cadvisor:v0.49.1
-    echo started
+      "$img" >/dev/null
+    echo "started $img"
   args:
     executable: /bin/bash
   register: app_server_cadvisor
