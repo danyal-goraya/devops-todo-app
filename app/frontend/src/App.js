@@ -29,7 +29,7 @@ export default class App extends React.Component {
       .post("/api/todos", { text: value })
       .then(() => {
         this.setState((prevState) => ({
-          todos: [...prevState.todos, { text: value }],
+          todos: [...prevState.todos], // deliberate bug: the new todo is never shown
         }));
       })
       .catch((e) => console.log("Error : ", e));
